@@ -1,101 +1,113 @@
 import os
+import re
 import zipfile
 import random
+from collections import defaultdict
 
-# --- CONFIGURATION ---
 PROJECT_ROOT = os.getcwd()
 TARGET_BASE = os.path.join(PROJECT_ROOT, "Dataset")
-
-# We only need UCF101 (which is your 6.8 GB archive.zip)
 UCF_ZIP = os.path.join(PROJECT_ROOT, "archive.zip")
+SEED = 42
+random.seed(SEED)
 
-# The precise SIH blueprint using ONLY UCF101
+# Expanded UCF101 mapping adding Football/Soccer and broader sports/activities
 MAPPING = {
     "Human_Activities": [
-        "ApplyEyeMakeup", "ApplyLipstick", "BabyCrawling", "BlowDryHair", "BlowingCandles", 
-        "BrushingTeeth", "CuttingInKitchen", "Haircut", "Hammering", "MoppingFloor", 
-        "ShavingBeard", "WalkingWithDog"
+        "ApplyEyeMakeup", "ApplyLipstick", "BabyCrawling", "BlowDryHair", "BlowingCandles",
+        "BrushingTeeth", "CuttingInKitchen", "Haircut", "Hammering", "MoppingFloor",
+        "ShavingBeard", "WalkingWithDog", "Knitting", "Mixing",
     ],
     "Sports": [
-        "Archery", "Basketball", "Biking", "Bowling", "CliffDiving", "CricketShot", 
-        "Fencing", "FrisbeeCatch", "GolfSwing", "HorseRiding", "IceDancing", "JumpRope", 
-        "Kayaking", "RockClimbingIndoor", "Rowing", "SkateBoarding", "Skiing", "Surfing", 
-        "TennisSwing", "VolleyballSpiking"
+        "Archery", "BaseballPitch", "Basketball", "BasketballDunk", "Biking", "Bowling",
+        "CliffDiving", "CricketShot", "Fencing", "FieldHockeyPenalty", "FrisbeeCatch",
+        "GolfSwing", "HorseRiding", "IceDancing", "JumpRope", "Kayaking",
+        "RockClimbingIndoor", "Rowing", "SkateBoarding", "Skiing",
+        "SoccerJuggling", "SoccerPenalty", "Surfing", "TableTennisShot",
+        "TennisSwing", "VolleyballSpiking",
     ],
     "Entertainment": [
-        "BandMarching", "Drumming", "JugglingBalls", "MilitaryParade", "PlayingCello", 
-        "PlayingDhol", "PlayingFlute", "PlayingGuitar", "PlayingPiano", "PlayingViolin", 
-        "SalsaSpin", "YoYo"
+        "BandMarching", "Drumming", "JugglingBalls", "MilitaryParade", "PlayingCello",
+        "PlayingDhol", "PlayingFlute", "PlayingGuitar", "PlayingPiano", "PlayingSitar",
+        "PlayingTabla", "PlayingViolin", "SalsaSpin", "YoYo",
     ],
     "Education": [
-        "WritingOnBoard", "Typing"
-    ]
+        "WritingOnBoard", "Typing",
+    ],
 }
 
-def extract_ucf101_only():
-    print("=" * 60)
-    print("[*] INITIATING UCF101-ONLY BALANCED EXTRACTION")
-    print("=" * 60)
-    
+UCF_GROUP_RE = re.compile(r"^v_([^_]+)_g(d+)_cd+", re.IGNORECASE)
+
+
+def sample_group_diverse(file_infos, target_count):
+    """Samples files maximizing distinct UCF101 gXX groups before taking a second clip."""
+    by_group = defaultdict(list)
+    for fi in file_infos:
+        stem = os.path.splitext(os.path.basename(fi.filename))[0]
+        m = UCF_GROUP_RE.match(stem)
+        grp = m.group(2) if m else stem
+        by_group[grp].append(fi)
+
+    selected = []
+    group_keys = list(by_group.keys())
+    random.shuffle(group_keys)
+
+    # Round-robin across unique groups (1st clip from each group, then 2nd, etc.)
+    round_idx = 0
+    while len(selected) < target_count:
+        added_this_round = False
+        for grp in group_keys:
+            bucket = by_group[grp]
+            if round_idx < len(bucket):
+                selected.append(bucket[round_idx])
+                added_this_round = True
+                if len(selected) >= target_count:
+                    break
+        if not added_this_round:
+            break
+        round_idx += 1
+    return selected
+
+
+def extract_ucf101_balanced(target_per_class=90):
+    """
+    Extracts target_per_class UCF101 videos per category, leaving room for 60 modern
+    16:9 / 9:16 YouTube videos per category from scrape_modern_videos.py (total 150/class).
+    """
     if not os.path.exists(UCF_ZIP):
-        print(f"[ERROR] Could not find {UCF_ZIP}. Check the file name in your folder!")
+        print(f"[ERROR] Could not find {UCF_ZIP}.")
         return
 
-    found_videos = {cat: {folder: [] for folder in folders} for cat, folders in MAPPING.items()}
-    
-    print(f"[*] Scanning memory of {os.path.basename(UCF_ZIP)}...")
-    with zipfile.ZipFile(UCF_ZIP, 'r') as z:
-        for file_info in z.infolist():
-            if file_info.is_dir(): continue
-            
-            # Grabs the folder name dynamically 
-            parent_folder = os.path.basename(os.path.dirname(file_info.filename))
-            
-            for target_class, valid_folders in MAPPING.items():
-                if parent_folder in valid_folders:
-                    found_videos[target_class][parent_folder].append(file_info)
+    found = {cat: {folder: [] for folder in folders} for cat, folders in MAPPING.items()}
+    with zipfile.ZipFile(UCF_ZIP, "r") as z:
+        for fi in z.infolist():
+            if fi.is_dir():
+                continue
+            parent = os.path.basename(os.path.dirname(fi.filename))
+            for cat, valid in MAPPING.items():
+                if parent in valid:
+                    found[cat][parent].append(fi)
 
-    for target_class, folders_dict in found_videos.items():
-        print(f"\n[*] Processing '{target_class}' (Target: 150 videos)")
-        
-        active_folders = {k: v for k, v in folders_dict.items() if len(v) > 0}
-        num_folders = len(active_folders)
-        
-        if num_folders == 0:
-            print(f"    -> [!] No videos found. Skipping.")
-            continue
-            
-        base_count = 150 // num_folders
-        remainder = 150 % num_folders
-        final_selection = []
-        
-        for folder, files in active_folders.items():
-            take_count = base_count + (1 if remainder > 0 else 0)
-            if remainder > 0: remainder -= 1
-            
-            take_count = min(take_count, len(files))
-            sampled = random.sample(files, take_count)
-            final_selection.extend(sampled)
-            
-        print(f"    -> Selected {len(final_selection)} diverse videos from {num_folders} sub-folders.")
-        
-        out_dir = os.path.join(TARGET_BASE, target_class)
-        os.makedirs(out_dir, exist_ok=True)
-        
-        extracted = 0
-        with zipfile.ZipFile(UCF_ZIP, 'r') as z:
-            for file_info in final_selection:
-                source_stream = z.open(file_info)
-                target_path = os.path.join(out_dir, os.path.basename(file_info.filename))
-                with open(target_path, "wb") as f:
-                    f.write(source_stream.read())
-                extracted += 1
-                
-        print(f"    -> [SUCCESS] Extracted {extracted} clips directly to /Dataset/{target_class}")
-        
-    print("\n" + "=" * 60)
-    print("[SUCCESS] ALL CATEGORIES FULLY EXTRACTED AND BALANCED!")
-    print("=" * 60)
+        for cat, folders_dict in found.items():
+            active = {k: v for k, v in folders_dict.items() if v}
+            if not active:
+                continue
+            base = target_per_class // len(active)
+            rem = target_per_class % len(active)
+            chosen = []
+            for folder, files in active.items():
+                take = base + (1 if rem > 0 else 0)
+                if rem > 0:
+                    rem -= 1
+                chosen.extend(sample_group_diverse(files, min(take, len(files))))
+
+            out_dir = os.path.join(TARGET_BASE, cat)
+            os.makedirs(out_dir, exist_ok=True)
+            for fi in chosen:
+                dest = os.path.join(out_dir, os.path.basename(fi.filename))
+                with z.open(fi) as src, open(dest, "wb") as dst:
+                    dst.write(src.read())
+            print(f"[*] {cat:18s}: extracted {len(chosen)} group-diverse UCF101 clips.")
+
 
 if __name__ == "__main__":
-    extract_ucf101_only()
+    extract_ucf101_balanced(target_per_class=90)

@@ -1,37 +1,63 @@
 import os
 import glob
+import shutil
 import subprocess
 
-TRAFFIC_DIR = "Dataset/Traffic"
+TRAFFIC_DIR = os.path.join("Dataset", "Traffic")
+STAGING_DIR = os.path.join("Dataset", "_Traffic_staging")
 
-print("[*] Clearing old traffic videos...")
-for f in glob.glob(os.path.join(TRAFFIC_DIR, "*.*")):
-    try:
-        os.remove(f)
-    except Exception as e:
-        print(f"Error deleting {f}: {e}")
-
-print(f"[*] Cleared {TRAFFIC_DIR}. Starting yt-dlp download...")
-
-# We will run 3 different searches to get a diverse set of 150 videos (50 each).
-# ytsearch200 ensures we have a large pool of results to filter from.
-queries = [
-    "ytsearch300:dashcam traffic driving short",
-    "ytsearch300:drone traffic highway short",
-    "ytsearch300:city street traffic walking short"
+QUERIES = [
+    "ytsearch200:dashcam traffic driving short",
+    "ytsearch200:drone traffic highway short",
+    "ytsearch200:city street traffic cars intersection short",
 ]
 
-for idx, query in enumerate(queries):
-    print(f"\n[*] Running Search {idx+1}/3: {query}")
-    cmd = [
-        "yt-dlp",
-        query,
-        "--match-filter", "duration > 15 & duration < 240",
-        "-f", "bestvideo[ext=mp4][height<=480]/bestvideo[ext=mp4]",
-        "--max-downloads", "50",
-        "--ignore-errors",
-        "-o", f"{TRAFFIC_DIR}/traffic_v{idx}_%(autonumber)s.%(ext)s"
-    ]
-    subprocess.run(cmd)
 
-print("[*] Dataset scraping complete!")
+def scrape_traffic_safely(per_query=50):
+    if shutil.which("yt-dlp") is None:
+        print("[ERROR] yt-dlp is not installed. Run: pip install yt-dlp")
+        return
+
+    os.makedirs(STAGING_DIR, exist_ok=True)
+    for old_f in glob.glob(os.path.join(STAGING_DIR, "*.*")):
+        os.remove(old_f)
+
+    for idx, query in enumerate(QUERIES):
+        print(f"\n[*] Running Search {idx + 1}/{len(QUERIES)}: {query}")
+        cmd = [
+            "yt-dlp",
+            query,
+            "--match-filter",
+            "duration > 10 & duration < 240",
+            "-f",
+            "bestvideo[ext=mp4][height<=720]/best[ext=mp4]",
+            "--max-downloads",
+            str(per_query),
+            "--ignore-errors",
+            "-o",
+            os.path.join(STAGING_DIR, f"traffic_v{idx}_%(id)s.%(ext)s"),
+        ]
+        subprocess.run(cmd, check=False)
+
+    downloaded = [
+        f
+        for f in glob.glob(os.path.join(STAGING_DIR, "*.mp4"))
+        if os.path.getsize(f) > 50_000
+    ]
+    if len(downloaded) < 15:
+        print(
+            f"[!] Only {len(downloaded)} valid clips downloaded. Keeping existing {TRAFFIC_DIR} untouched."
+        )
+        return
+
+    os.makedirs(TRAFFIC_DIR, exist_ok=True)
+    for old_f in glob.glob(os.path.join(TRAFFIC_DIR, "*.*")):
+        os.remove(old_f)
+    for src in downloaded:
+        shutil.move(src, os.path.join(TRAFFIC_DIR, os.path.basename(src)))
+    shutil.rmtree(STAGING_DIR, ignore_errors=True)
+    print(f"[SUCCESS] Replaced {TRAFFIC_DIR} with {len(downloaded)} verified traffic clips.")
+
+
+if __name__ == "__main__":
+    scrape_traffic_safely()

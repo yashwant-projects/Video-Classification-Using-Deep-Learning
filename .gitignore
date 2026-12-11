@@ -3,12 +3,15 @@ __pycache__/
 *.py[cod]
 *$py.class
 
-# Virtual Environments
+# Virtual Environments & Local Secrets
 venv/
 env/
-.env/
+.venv/
+.env
+.env.*
+!.env.example
 
-# Datasets and extracted features (DO NOT PUSH THESE - VERY LARGE)
+# Datasets and extracted features (VERY LARGE - host on Hugging Face)
 Dataset/
 Dataset_Features/
 Dataset_Frames/
@@ -18,32 +21,36 @@ models/
 weights/
 runs/
 *.pt
+*.pth
 *.caffemodel
 *.onnx
 *.xml
 *.prototxt
 
-# Databases
+# Databases & Logs
 *.db
 surveillance.db
+failed_videos.txt
 
-# User Uploads/Outputs
+# User Uploads / Generated Outputs
 uploads/
 SIH_Civilian_Safety_Dossier.pdf
-IBVAP_Presentation_v6.pptx
+IBVAP_Presentation_v6*.pptx
+confusion_matrix.png
 *.mp4
 *.avi
+*.mkv
+*.mov
+*.webm
 
-# Archive Files (Gigabytes in size)
+# Archive Files
 *.zip
 *.tar.gz
 *.rar
 *.7z
 
-# Temporary Files
+# Temporary & OS Files
 ~$*
 *.tmp
-
-# OS Generated
 .DS_Store
 Thumbs.db
