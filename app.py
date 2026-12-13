@@ -13,34 +13,55 @@ from werkzeug.utils import secure_filename
 from ultralytics import YOLO
 from hybrid_inference import analyze_video
 
-load_dotenv()
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+load_dotenv(os.path.join(BASE_DIR, ".env"), override=True)
 
 app = Flask(__name__)
-app.config["UPLOAD_FOLDER"] = "uploads"
+app.config["UPLOAD_FOLDER"] = os.path.join(BASE_DIR, "uploads")
 app.config["MAX_CONTENT_LENGTH"] = 200 * 1024 * 1024  # 200 MB max upload
 ALLOWED_EXTENSIONS = {".mp4", ".avi", ".mov", ".mkv", ".webm"}
 os.makedirs(app.config["UPLOAD_FOLDER"], exist_ok=True)
 
-# --- TELEGRAM CONFIGURATION (READ FROM ENVIRONMENT VARIABLES) ---
-TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
-TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "")
+# --- TELEGRAM CONFIGURATION (READ FROM .env / ENVIRONMENT VARIABLES) ---
+TELEGRAM_BOT_TOKEN = (
+    os.environ.get("TELEGRAM_BOT_TOKEN", "").strip().strip('"').strip("'").strip("<>")
+)
+TELEGRAM_CHAT_ID = (
+    os.environ.get("TELEGRAM_CHAT_ID", "").strip().strip('"').strip("'").strip("<>")
+)
+
+if TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID:
+    print(f"[*] Telegram Alerts: ENABLED (Chat ID: {TELEGRAM_CHAT_ID})")
+else:
+    print(
+        "[!] Telegram Alerts: DISABLED — set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in .env "
+        f"(looked in: {os.path.join(BASE_DIR, '.env')})"
+    )
 
 
 def send_telegram_alert(message):
     if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
-        return
+        print("[TELEGRAM SKIP] TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID is empty in .env")
+        return False, "Missing TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID in .env"
     try:
         url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
         payload = {"chat_id": TELEGRAM_CHAT_ID, "text": message}
-        requests.post(url, json=payload, timeout=5)
+        resp = requests.post(url, json=payload, timeout=8)
+        if resp.ok:
+            print(f"[TELEGRAM OK] Alert sent to chat {TELEGRAM_CHAT_ID}")
+            return True, "Sent successfully"
+        err_detail = resp.text[:200]
+        print(f"[TELEGRAM ERROR {resp.status_code}] {err_detail}")
+        return False, f"HTTP {resp.status_code}: {err_detail}"
     except Exception as e:
-        print(f"Failed to send Telegram alert: {e}")
+        print(f"[TELEGRAM EXCEPTION] Failed to send Telegram alert: {e}")
+        return False, str(e)
 
 
 # --- DATABASE INITIALIZATION ---
 def init_db():
     """Creates a local SQLite database for event logging if it doesn't exist."""
-    conn = sqlite3.connect("surveillance.db", timeout=10)
+    conn = sqlite3.connect(os.path.join(BASE_DIR, "surveillance.db"), timeout=10)
     c = conn.cursor()
     c.execute(
         """CREATE TABLE IF NOT EXISTS security_events
@@ -63,6 +84,15 @@ yolo_tracker = YOLO("yolov8s.pt")
 @app.route("/")
 def index():
     return render_template("index.html")
+
+
+@app.route("/test_telegram")
+def test_telegram():
+    """Quick browser check (http://127.0.0.1:5000/test_telegram) to verify .env credentials."""
+    ok, detail = send_telegram_alert("Test Alert: Hybrid Surveillance Telegram Bot is connected!")
+    return jsonify({"ok": ok, "detail": detail, "chat_id_loaded": bool(TELEGRAM_CHAT_ID)}), (
+        200 if ok else 400
+    )
 
 
 @app.route("/upload", methods=["POST"])

@@ -30,13 +30,13 @@ CLIP_LOGIT_SCALE = 58.0
 # are never diluted by unrelated prompts inside the same class.
 CLASS_PROMPTS = {
     "Education": [
-        "a professor or teacher teaching students at a blackboard or whiteboard in a classroom",
-        "a university lecture hall with an instructor writing equations on a chalkboard",
-        "students studying and learning with a teacher in a school classroom",
-        "a person explaining an academic lesson on a blackboard or presentation screen",
-        "someone typing on a computer keyboard for study, coding, or office work",
-        "an educational tutorial, online class, or classroom presentation",
-        "a teacher holding chalk and pointing at notes on a board",
+        "a professor or teacher teaching students at a blackboard or chalkboard in a classroom",
+        "a teacher presenting an academic lesson on a digital smartboard or interactive whiteboard",
+        "a student writing study notes or homework with a pen or pencil in a paper notebook",
+        "a student reading a textbook or book while studying at a desk or library",
+        "a student attending an online lecture, e-learning course, or tutorial on a laptop or computer screen",
+        "someone typing on a computer keyboard for study, coding, or academic work",
+        "students studying and learning with a teacher in a school or university lecture hall",
     ],
     "Entertainment": [
         "a musician playing violin, guitar, piano, cello, flute, or drums in a musical performance",
